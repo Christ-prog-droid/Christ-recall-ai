@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Christ Recall AI</title>
+<style>
+body{font-family:Arial,sans-serif;background:#0f172a;color:white;text-align:center;padding:20px}
+button{padding:13px 18px;border:0;border-radius:12px;margin:6px;font-size:16px;color:white;background:#334155}
+.green{background:#22c55e}.red{background:#ef4444}.blue{background:#2563eb}.gray{background:#475569}
+.card{background:#1e293b;padding:15px;border-radius:14px;margin:12px 0;text-align:left}
+.answer{background:#14532d;padding:15px;border-radius:14px;margin:12px 0;text-align:left}
+input{width:100%;padding:13px;border-radius:10px;border:0;box-sizing:border-box;margin:8px 0;text-align:center}
+.hidden{display:none}audio{width:100%;margin-top:10px}small{color:#94a3b8}
+.finger{font-size:60px}.stat{font-size:22px;font-weight:bold}.pending{color:#facc15}
+</style>
+</head>
+<body>
+
+<div id="loginBox">
+<h1>Christ Recall AI</h1>
+<p>Record. Remember. Recall AI.</p>
+<div class="finger">👆</div>
+<p>Unlock to access your memories</p>
+<button class="blue" id="fingerBtn" onclick="fingerprintLogin()">👆 Unlock with Fingerprint</button>
+<p>or</p>
+<input id="pin" type="password" inputmode="numeric" maxlength="6" placeholder="Enter 4-6 digit PIN">
+<button class="green" onclick="pinLogin()" id="pinBtn">Unlock with PIN</button>
+<p id="loginMsg"></p>
+</div>
+
+<div id="appBox" class="hidden">
+<h1>Christ Recall AI</h1>
+<p>✅ Unlocked successfully</p>
+<p id="netStatus"></p>
+<h2 id="timer">00:00</h2>
+<button id="record" class="green">🎙 Start Recording</button>
+<button id="stop" class="red" disabled>⏹ Stop</button>
+<p id="status">Ready</p>
+<h3>🧠 Retrieve Memory</h3>
+<input id="ask" placeholder="Ask: What did I say about Musa?">
+<button class="blue" onclick="retrieve()">Retrieve Memory</button>
+<div id="answer"></div>
+<input id="search" placeholder="Search your memory...">
+<div id="list"></div>
+<button class="gray" onclick="showAdmin()">Admin Dashboard</button>
+<button class="gray" onclick="logout()">🔒 Lock App</button>
+</div>
+
+<div id="adminBox" class="hidden">
+<h1>Admin Dashboard</h1>
+<div class="card">Total Recordings<div class="stat" id="totalRec">0</div></div>
+<div class="card">Waiting for Transcription<div class="stat" id="pendingRec">0</div></div>
+<div class="card">Storage Used<div class="stat" id="storageUsed">0 KB</div></div>
+<div id="adminList"></div>
+<button class="blue" onclick="backToApp()">Back to App</button>
+<button class="gray" onclick="logout()">🔒 Lock App</button>
+</div>
+
+<script>
+let memories=JSON.parse(localStorage.getItem("memories")||"[]");
+let recorder,chunks=[],startTime,timerInt;
+
+if(!localStorage.getItem("appPin")){
+ document.getElementById("pinBtn").textContent="Set PIN and Unlock";
+}
+if(!localStorage.getItem("fingerId")){
+ document.getElementById("fingerBtn").textContent="👆 Set Up Fingerprint";
+}
+
+function save(){localStorage.setItem("memories",JSON.stringify(memories))}
+function msg(t){document.getElementById("loginMsg").textContent=t}
+
+function bufToB64(buf){
+ return btoa(String.fromCharCode(...new Uint8Array(buf)));
+}
+function b64ToBuf(b64){
+ return Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).buffer;
+}
+
+function pinLogin(){
+ let pin=document.getElementById("pin").value.trim();
+ if(pin.length<4){msg("PIN must be 4 to 6 digits.");return;}
+ let saved=localStorage.getItem("appPin");
+ if(!saved){localStorage.setItem("appPin",pin);enterApp();}
+ else if(pin===saved){enterApp();}
+ else{msg("❌ Wrong PIN. Try again.");}
+}
+
+async function fingerprintLogin(){
+ if(!window.PublicKeyCredential){msg("Fingerprint not supported here. Open in Chrome and use PIN for now.");return;}
+ try{
+  let available=await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+  if(!available){msg("No fingerprint or screen lock found on this phone. Use PIN.");return;}
+
+  let challenge=new Uint8Array(32);
+  crypto.getRandomValues(challenge);
+  let savedId=localStorage.getItem("fingerId");
+
+  if(!savedId){
+   msg("Place your finger to set up...");
+   let cred=await navigator.credentials.create({
+    publicKey:{
+     challenge:challenge,
+     rp:{name:"Christ Recall AI"},
+     user:{id:new Uint8Array([1,2,3,4,5,6,7,8]),name:"christ-recall-user",displayName:"Christ Recall User"},
+     pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],
+     authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required",residentKey:"preferred"},
+     timeout:60000
+    }
+   });
+   localStorage.setItem("fingerId",bufToB64(cred.rawId));
+   enterApp();
+  }else{
+   msg("Place your finger to unlock...");
+   await navigator.credentials.get({
+    publicKey:{
+     challenge:challenge,
+     allowCredentials:[{type:"public-key",id:b64ToBuf(savedId)}],
+     userVerification:"required",
+     timeout:60000
+    }
+   });
+   enterApp();
+  }
+ }catch(e){
+  msg("Fingerprint error: "+e.name+" - "+e.message+" | Use PIN for now.");
+ }
+}
+
+function net(){
+ document.getElementById("netStatus").textContent=
+ navigator.onLine?"🟢 Online":"🔴 Offline: recordings will queue safely";
+}
+window.addEventListener("online",()=>{net();processQueue()});
+window.addEventListener("offline",net);
+
+function enterApp(){
+ document.getElementById("loginBox").classList.add("hidden");
+ document.getElementById("adminBox").classList.add("hidden");
+ document.getElementById("appBox").classList.remove("hidden");
+ net();show();processQueue();
+}
+function logout(){location.reload()}
+
+function show(){
+ let q=document.getElementById("search").value.toLowerCase();
+ document.getElementById("list").innerHTML=memories
+ .map((m,i)=>({m,i}))
+ .filter(x=>x.m.text.toLowerCase().includes(q))
+ .reverse()
+ .map(x=>`<div class="card"><small>${x.m.time}</small>
+ <p class="${x.m.pending?'pending':''}">${x.m.pending?'⏳ Waiting for network to transcribe...':x.m.text}</p>
+ <audio controls src="${x.m.audio}"></audio></div>`)
+ .join("")||"<p>No memory found.</p>";
+}
+document.getElementById("search").oninput=show;
+
+function retrieve(){
+ let q=document.getElementById("ask").value.toLowerCase();
+ let stop=["what","did","i","say","about","the","a","an","to","me","my","when","where","who","is","was","tell"];
+ let words=q.replace(/[^a-z0-9 ]/g,"").split(" ").filter(w=>w.length>2&&!stop.includes(w));
+ let scored=memories.filter(m=>!m.pending).map(m=>{
+  let score=0;
+  words.forEach(w=>{if(m.text.toLowerCase().includes(w))score++});
+  return {m,score};
+ }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
+ document.getElementById("answer").innerHTML=scored.length
+ ? `<div class="answer"><b>🧠 I found this memory:</b><p>${scored[0].m.text}</p><small>${scored[0].m.time}</small><audio controls src="${scored[0].m.audio}"></audio></div>`
+ + scored.slice(1,4).map(x=>`<div class="card"><small>${x.m.time}</small><p>${x.m.text}</p></div>`).join("")
+ : `<div class="card">No matching memory found.</div>`;
+}
+
+async function transcribeOne(m){
+ let res=await fetch("/api/transcribe",{
+  method:"POST",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({audioBase64:m.audio.split(",")[1],mimeType:m.mimeType||"audio/webm"})
+ });
+ let data=await res.json();
+ if(!res.ok) throw new Error(data.error||"Transcription failed");
+ m.text=data.text||"(No words detected)";
+ m.pending=false;
+ save();show();
+}
+
+async function processQueue(){
+ if(!navigator.onLine) return;
+ for(let m of memories){
+  if(m.pending){
+   try{
+    document.getElementById("status").textContent="Transcribing queued memory...";
+    await transcribeOne(m);
+   }catch(e){
+    document.getElementById("status").textContent="Still waiting: "+e.message;
+    return;
+   }
+  }
+ }
+ if(memories.length) document.getElementById("status").textContent="All memories transcribed ✅";
+}
+
+document.getElementById("record").onclick=async()=>{
+ let stream=await navigator.mediaDevices.getUserMedia({audio:true});
+ recorder=new MediaRecorder(stream);
+ chunks=[];
+ recorder.ondataavailable=e=>chunks.push(e.data);
+ recorder.onstop=()=>{
+  let blob=new Blob(chunks,{type:recorder.mimeType||"audio/webm"});
+  let reader=new FileReader();
+  reader.onloadend=()=>{
+   memories.push({id:Date.now(),time:new Date().toLocaleString(),text:"",audio:reader.result,mimeType:blob.type,pending:true});
+   save();show();
+   document.getElementById("status").textContent=
+   navigator.onLine?"Saved. Transcribing...":"Saved offline ✅ Will transcribe when network returns.";
+   processQueue();
+  };
+  reader.readAsDataURL(blob);
+  stream.getTracks().forEach(t=>t.stop());
+ };
+ recorder.start();
+ startTime=Date.now();
+ document.getElementById("record").disabled=true;
+ document.getElementById("stop").disabled=false;
+ document.getElementById("status").textContent="Recording... speak now";
+ timerInt=setInterval(()=>{
+  let sec=Math.floor((Date.now()-startTime)/1000);
+  document.getElementById("timer").textContent=
+  String(Math.floor(sec/60)).padStart(2,"0")+":"+String(sec%60).padStart(2,"0");
+ },500);
+};
+
+document.getElementById("stop").onclick=()=>{
+ recorder.stop();
+ clearInterval(timerInt);
+ document.getElementById("record").disabled=false;
+ document.getElementById("stop").disabled=true;
+};
+
+function showAdmin(){
+ document.getElementById("appBox").classList.add("hidden");
+ document.getElementById("adminBox").classList.remove("hidden");
+ document.getElementById("totalRec").textContent=memories.length;
+ document.getElementById("pendingRec").textContent=memories.filter(m=>m.pending).length;
+ document.getElementById("storageUsed").textContent=Math.round(JSON.stringify(memories).length/1024)+" KB";
+ document.getElementById("adminList").innerHTML=memories.map((m,i)=>
+ `<div class="card"><small>${m.time}</small><p>${m.pending?'⏳ Pending transcription':m.text}</p>
+ <button class="red" onclick="deleteRec(${i})">Delete</button></div>`).join("");
+}
+function deleteRec(i){memories.splice(i,1);save();showAdmin();}
+function backToApp(){enterApp()}
+</script>
+</body>
+</html>
