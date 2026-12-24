@@ -1,0 +1,47 @@
+<div style="position:relative;z-index:9999;margin:20px;padding:16px;border:1px solid #334155;border-radius:16px;background:#0f172a;color:white">
+  <h3>Transcribe to English</h3>
+  <select id="crLang" style="width:100%;padding:12px;margin-bottom:10px">
+    <option value="ha">Hausa</option>
+    <option value="ig">Igbo</option>
+    <option value="yo">Yoruba</option>
+    <option value="pcm" selected>Pidgin</option>
+    <option value="en">English</option>
+  </select>
+  <button type="button" id="crBtn" style="width:100%;padding:14px">🎙 Start recording</button>
+  <p><b>Original:</b></p><div id="crOriginal"></div>
+  <p><b>English:</b></p><div id="crEnglish"></div>
+</div>
+<script>
+(function(){
+  let rec=null, chunks=[], stream=null;
+  const btn=document.getElementById('crBtn');
+  btn.addEventListener('click', async function(){
+    try{
+      if(rec && rec.state==='recording'){ rec.stop(); return; }
+      stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      chunks=[]; rec=new MediaRecorder(stream);
+      rec.ondataavailable=function(e){ chunks.push(e.data); };
+      rec.onstop=async function(){
+        stream.getTracks().forEach(function(t){t.stop();});
+        btn.textContent='Transcribing...'; btn.disabled=true;
+        const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'});
+        const form=new FormData();
+        form.append('file',blob,'audio.webm');
+        form.append('language',document.getElementById('crLang').value);
+        try{
+          const r=await fetch('/api/transcribe',{method:'POST',body:form});
+          const d=await r.json();
+          if(!r.ok) throw new Error(d.error||'Transcription failed');
+          document.getElementById('crOriginal').textContent=d.original||'(empty)';
+          document.getElementById('crEnglish').textContent=d.english||'(empty)';
+          const mem=JSON.parse(localStorage.getItem('crMemory')||'[]');
+          mem.unshift({date:new Date().toLocaleString(),original:d.original,english:d.english});
+          localStorage.setItem('crMemory',JSON.stringify(mem));
+        }catch(e){ alert('Error: '+e.message); }
+        btn.textContent='🎙 Start recording'; btn.disabled=false;
+      };
+      rec.start(); btn.textContent='⏹ Stop recording';
+    }catch(e){ alert('Microphone error: '+e.message); }
+  });
+})();
+</script>
