@@ -2,7 +2,7 @@
 "name": "Christ Recall AI",
   "short_name": "Christ Recall",
   "description": "Private AI memory assistant with fingerprint lock",
-  "id": "/christ ai",
+  "id": "/",
   "start_url": "https://christ.recall.ai.vercel.com",
   "scope": "/",
   "display": "standalone",
@@ -12,7 +12,7 @@
   "background_color": "#0a1a3a",
   "theme_color": "#0a1a3a",
   "categories": ["productivity", "utilities"],
-  "icons": [512.png and 192.png]
+  "icons": [
     {
       "src": "/icon-192.png",
       "sizes": "192x192",
