@@ -15,49 +15,45 @@ input{width:100%;padding:13px;border-radius:10px;border:0;box-sizing:border-box;
 .hidden{display:none}audio{width:100%;margin-top:10px}small{color:#94a3b8}
 .finger{font-size:60px}.stat{font-size:22px;font-weight:bold}.pending{color:#facc15}
 </style>
-</head>
-<body>
-
-<div id="loginBox">
-<h1>Christ Recall AI</h1>
-<p>Record. Remember. Recall AI.</p>
-<div class="finger">👆</div>
-<p>Unlock to access your memories</p>
-<button class="blue" id="fingerBtn" onclick="fingerprintLogin()">👆 Unlock with Fingerprint</button>
-<p>or</p>
-<input id="pin" type="password" inputmode="numeric" maxlength="6" placeholder="Enter 4-6 digit PIN">
-<button class="green" onclick="pinLogin()" id="pinBtn">Unlock with PIN</button>
-<p id="loginMsg"></p>
+   <div style="margin:20px;padding:16px;border:1px solid #334155;border-radius:16px">
+  <h3>Transcribe to English</h3>
+  <select id="lang" style="width:100%;padding:12px;margin-bottom:10px">
+    <option value="ha">Hausa</option>
+    <option value="ig">Igbo</option>
+    <option value="yo">Yoruba</option>
+    <option value="pcm">Pidgin</option>
+    <option value="en">English</option>
+  </select>
+  <button id="recBtn" style="width:100%;padding:14px">🎙 Start recording</button>
+  <p><b>Original:</b></p><div id="original"></div>
+  <p><b>English:</b></p><div id="english"></div>
 </div>
-
-<div id="appBox" class="hidden">
-<h1>Christ Recall AI</h1>
-<p>✅ Unlocked successfully</p>
-<p id="netStatus"></p>
-<h2 id="timer">00:00</h2>
-<button id="record" class="green">🎙 Start Recording</button>
-<button id="stop" class="red" disabled>⏹ Stop</button>
-<p id="status">Ready</p>
-<h3>🧠 Retrieve Memory</h3>
-<input id="ask" placeholder="Ask: What did I say about Musa?">
-<button class="blue" onclick="retrieve()">Retrieve Memory</button>
-<div id="answer"></div>
-<input id="search" placeholder="Search your memory...">
-<div id="list"></div>
-<button class="gray" onclick="showAdmin()">Admin Dashboard</button>
-<button class="gray" onclick="logout()">🔒 Lock App</button>
-</div>
-
-<div id="adminBox" class="hidden">
-<h1>Admin Dashboard</h1>
-<div class="card">Total Recordings<div class="stat" id="totalRec">0</div></div>
-<div class="card">Waiting for Transcription<div class="stat" id="pendingRec">0</div></div>
-<div class="card">Storage Used<div class="stat" id="storageUsed">0 KB</div></div>
-<div id="adminList"></div>
-<button class="blue" onclick="backToApp()">Back to App</button>
-<button class="gray" onclick="logout()">🔒 Lock App</button>
-</div>
-
+<script>
+let recorder, chunks=[];
+const btn=document.getElementById('recBtn');
+btn.onclick=async()=>{
+  if(recorder && recorder.state==='recording'){ recorder.stop(); return; }
+  const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  chunks=[]; recorder=new MediaRecorder(stream);
+  recorder.ondataavailable=e=>chunks.push(e.data);
+  recorder.onstop=async()=>{
+    stream.getTracks().forEach(t=>t.stop());
+    btn.textContent='Transcribing...'; btn.disabled=true;
+    const blob=new Blob(chunks,{type:recorder.mimeType});
+    const form=new FormData();
+    form.append('file',blob,'audio.webm');
+    form.append('language',document.getElementById('lang').value);
+    try{
+      const r=await fetch('/api/transcribe',{method:'POST',body:form});
+      const d=await r.json();
+      if(!r.ok) throw new Error(d.error||'Failed');
+      document.getElementById('original').textContent=d.original;
+      document.getElementById('english').textContent=d.english;
+    }catch(e){ alert(e.message); }
+    btn.textContent='🎙 Start recording'; btn.disabled=false;
+  };
+  recorder.start(); btn.textContent='⏹ Stop recording';
+};
 <script>
 let memories=JSON.parse(localStorage.getItem("memories")||"[]");
 let recorder,chunks=[],startTime,timerInt;
