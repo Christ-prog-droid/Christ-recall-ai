@@ -12,7 +12,7 @@
   "background_color": "#0a1a3a",
   "theme_color": "#0a1a3a",
   "categories": ["productivity", "utilities"],
-  "icons": [icon.svg]
+  "icons": [512.png and 192.png]
     {
       "src": "/icon-192.png",
       "sizes": "192x192",
